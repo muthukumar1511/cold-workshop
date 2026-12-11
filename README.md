@@ -33,6 +33,32 @@ The workshop combines short theory sessions, hands-on implementation, daily
 experiments and a final presentation. You will work through guided coding tasks
 first, then explore open-ended questions by experimentation.
 
+## Day 2
+
+**Task 4a — Theoretical Recursive Greedy**
+- For just running the Task 4a, go inside the task4 folder then,
+```bash
+python run.py 4a
+```
+
+**Task 4b — Practical Recursive Greedy**
+- For just running the Task 4b, go inside the task4 folder then,
+```bash
+python run.py 4b
+```
+- This is a practical implementation of 4a. Find the cons of 4a and build the 4b realtime.
+- Discuss with all the people. The code's doc string has a way but feel free to explore.
+  
+After completing both the part of task 4 i.e task4a.py and task4b.py go inside the task4 folder then,
+```bash
+python run.py
+```
+The below attach paper will help you in understand the planner in more detail, also explains the sub modularity and informativeness.
+
+```
+Chekuri, C., & Pál, M. (2005). A Recursive Greedy Algorithm for Walks in Directed Graphs. *Proceedings of the 46th Annual IEEE Symposium on Foundations of Computer Science (FOCS)*, 245–253. https://doi.org/10.1109/SFCS.2005.9
+```
+
 ## Day 1
 
 **Task 1 — Gaussian Process**
@@ -53,13 +79,13 @@ Plot compares **MI vs budget** and **runtime vs budget** for both.
 
 ## Team Allocation
 
-| People | Task |
-|---|---|
-| Kartik Khurana  | 1  |
-| Beniya F A  | 2  |
-| Suwin Michael D Souza  | 2  |
-| Ankita Sri S P  | 3  |
-| Aditya Darshan G  |  3 |
+| People | Task DAY 1 | Task DAY 2 |
+|---|---|---|
+| Kartik Khurana  | 1  | 4a |
+| Beniya F A  | 2  | 4a |
+| Suwin Michael D Souza  | 2  | 4a |
+| Ankita Sri S P  | 3  | 4b |
+| Aditya Darshan G  |  3 | 4b |
 
 If your task have sub-divisions you guys can choose which one you guys are doing among the pair. You can also help other guy's work and by which learn collectively.
 
