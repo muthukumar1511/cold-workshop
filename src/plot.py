@@ -1,4 +1,5 @@
 import functools
+import sys
 from pathlib import Path
 
 import matplotlib
@@ -19,6 +20,7 @@ FIELD_CMAP = "viridis"
 INK, MUTED, LINE = "#1E1917", "#665C55", "#E7DCCD"
 MAROON, MAROON_DARK, SAND, GOLD, CREAM = "#7A1F2E", "#561522", "#F6EAD6", "#EFD9B8", "#FBF8F3"
 WARM_GRAY = "#9C928A"  # neutral baseline series
+TEAL, GOLD_DARK, BLUE = "#0E8F86", "#B47C1C", "#4A6CD0"  # categorical, CVD-checked
 # Light -> dark maroon steps for ordered series (few -> many samples).
 MAROON_RAMP = ["#D9A893", "#C07766", "#A24A4C", MAROON, MAROON_DARK, "#360B13"]
 GAIN_CMAP = matplotlib.colors.LinearSegmentedColormap.from_list(
@@ -241,37 +243,149 @@ def plot_task2():
 # ---------------------------------------------------------------------------
 # K3
 # ---------------------------------------------------------------------------
+def _band(ax, x, samples, name, color, marker):
+    """Mean line with a 95% CI band; ``samples`` has one row per x value."""
+    s = np.asarray(samples, float)
+    m = s.mean(axis=1)
+    h = 1.96 * s.std(axis=1, ddof=1) / np.sqrt(s.shape[1])
+    ax.fill_between(x, m - h, m + h, color=color, alpha=0.18, lw=0)
+    ax.plot(x, m, marker=marker, color=color, label=name, markeredgecolor="white",
+            markeredgewidth=1.5)
+    return m
+
+
+def _rmse_vs_budget(base, lakes, planners, out_name=None,
+                    budgets=(10, 20, 30, 40, 50, 60, 80, 100), ax=None):
+    """Map error vs budget, mean and 95% CI over ``lakes``, one line per planner.
+
+    ``planners``: ``(name, color, marker, plan_fn(budget))``.  Plans depend only on
+    the covariance, so each is built once on ``base`` and scored on every lake.
+    Draws into ``ax`` if given, otherwise saves its own figure as ``out_name``.
+    """
+    if ax is None:
+        _, ax = plt.subplots(figsize=(8.5, 4.8))
+    for name, color, marker, plan_fn in planners:
+        rows = []
+        for b in budgets:
+            p = plan_fn(b)
+            if not base.is_feasible(p.route, p.selected, b, base.dock, base.dock):
+                print(f"WARNING: {name} plan at budget {b} is not feasible")
+            rows.append([lk.rmse(p.selected, rng=np.random.default_rng(1000 + i))
+                         for i, lk in enumerate(lakes)])
+        m = _band(ax, budgets, rows, name, color, marker)
+        ax.annotate(f"{name}  {m[-1]:.2f}", (budgets[-1], m[-1]), xytext=(6, 0),
+                    textcoords="offset points", va="center", fontsize=9.5, color=INK)
+    ax.set_ylim(0, None)
+    ax.set(xlabel="budget (moves)", ylabel="map error (RMSE)",
+           title=f"Map error vs Budget over {len(lakes)} Lakes")
+    ax.legend(loc="upper right")
+    if out_name:
+        _save(ax.figure, out_name)
+
+
+# ---------------------------------------------------------------------------
+# K3
+# ---------------------------------------------------------------------------
 @task_plot(3)
 def plot_task3():
     from task3.lake import make_lake
     from task3.task3_planners import lawnmower_plan, myopic_plan
 
-    budgets = [10, 20, 30, 40, 50, 60, 80, 100]
-    base = make_lake(seed=0)  # plans depend only on the covariance, same for every field
-    lakes = [make_lake(seed=s) for s in range(N_FIELDS)]
-    planners = [("lawnmower", WARM_GRAY, lambda b: lawnmower_plan(base, b)),
-                ("myopic", MAROON, lambda b: myopic_plan(base, b, base.dock, base.dock))]
+    base = make_lake(seed=0)
+    _rmse_vs_budget(base, [make_lake(seed=s) for s in range(N_FIELDS)], [
+        ("lawnmower", TEAL, "o", lambda b: lawnmower_plan(base, b)),
+        ("myopic", MAROON, "o", lambda b: myopic_plan(base, b, base.dock, base.dock)),
+    ], "task3_rmse_vs_budget.png")
 
-    fig, ax = plt.subplots(figsize=(8.5, 4.8))
-    for name, color, plan_fn in planners:
-        mean, half = [], []
-        for b in budgets:
-            p = plan_fn(b)
-            if not base.is_feasible(p.route, p.selected, b, base.dock, base.dock):
-                print(f"WARNING (task 3): {name} plan at budget {b} is not feasible")
-            vals = [lk.rmse(p.selected, rng=np.random.default_rng(1000 + i))
-                    for i, lk in enumerate(lakes)]
-            mean.append(np.mean(vals))
-            half.append(1.96 * np.std(vals, ddof=1) / np.sqrt(len(vals)))  # 95% CI
-        m, h = np.array(mean), np.array(half)
-        ax.fill_between(budgets, m - h, m + h, color=color, alpha=0.18, lw=0)
-        ax.plot(budgets, m, "o-", color=color, label=name, markeredgecolor="white",
-                markeredgewidth=1.5)
-        ax.annotate(f"{name}  {m[-1]:.2f}", (budgets[-1], m[-1]), xytext=(6, 0),
-                    textcoords="offset points", va="center", fontsize=9.5, color=INK)
-    ax.set_ylim(0, None)
-    ax.set(xlabel="budget (moves)", ylabel="map error (RMSE)",
-           title=f"Map error vs Budget over {N_FIELDS} Lakes")
-    ax.legend(loc="upper right")
-    _save(fig, "task3_rmse_vs_budget.png")
 
+# ---------------------------------------------------------------------------
+# K4
+# ---------------------------------------------------------------------------
+def _single_planner(make_lake, run, out_name, budgets):
+    """One planner: map error over the lakes."""
+    name, color, marker, fn = run
+    base = make_lake(seed=0)
+    _, ax = plt.subplots(figsize=(8.5, 4.8))
+    _rmse_vs_budget(base, [make_lake(seed=s) for s in range(N_FIELDS)],
+                    [(name, color, marker, lambda b: fn(base, b))], budgets=budgets, ax=ax)
+    ax.set_xticks(list(budgets))
+    _save(ax.figure, out_name)
+
+
+def _comparing():
+    """True for ``run.py`` with no argument: the comparison replaces the single-planner charts."""
+    # ponytail: run.py has no hook for the comparison, so read its argument here
+    return sys.argv[1:] in ([], ["both"])
+
+
+@task_plot("4a")
+def plot_task4a():
+    from task4.lake import make_lake
+    from task4.task4a import exhaustive_grg
+
+    if not _comparing():
+        _single_planner(make_lake, ("exhaustive", MAROON, "o", lambda lk, b: exhaustive_grg(
+            lk, b, lk.dock, lk.dock, depth=2)), "task4a_exhaustive.png",
+            # ponytail: exponential, ~1.7x slower per 2 moves: 20 takes 12 s, 100 would never finish
+            range(4, 21, 2))
+
+
+@task_plot("4b")
+def plot_task4b():
+    from task4.lake import make_lake
+    from task4.task4b import recursive_grg
+
+    if _comparing():
+        plot_task4_compare()
+    else:
+        _single_planner(make_lake, ("recursive", INK, "D", lambda lk, b: recursive_grg(
+            lk, b, lk.dock, lk.dock)), "task4b_recursive.png",
+            range(10, 101, 10))
+
+
+@task_plot("4")
+def plot_task4_compare():
+    """Comparison charts (``run.py`` with no argument): baselines and 4b together."""
+    from task3.task3_planners import lawnmower_plan, myopic_plan
+    from task4.lake import make_lake
+    from task4.task4b import recursive_grg
+
+    base = make_lake(seed=0)
+    dock = base.dock
+    planners = [
+        ("lawnmower", TEAL, "s", lambda b: lawnmower_plan(base, b)),
+        ("myopic", MAROON, "o", lambda b: myopic_plan(base, b, dock, dock)),
+        ("recursive", INK, "D", lambda b: recursive_grg(base, b, dock, dock)),
+    ]
+    _rmse_vs_budget(base, [make_lake(seed=s) for s in range(N_FIELDS)], planners,
+                    "task4_rmse_vs_budget.png")
+
+    # each route beside the map it reconstructs; the true bloom on the right
+    b = 50
+    lo, hi = base.true_field.min(), base.true_field.max()
+    fig = plt.figure(figsize=(12.5, 8))
+    gs = fig.add_gridspec(3, 3, wspace=0.06, hspace=0.45)
+    dr, dc = divmod(int(dock), base.cols)
+    for i, (name, color, _, plan_fn) in enumerate(planners):
+        p = plan_fn(b)
+        a_route, a_map = fig.add_subplot(gs[i, 0]), fig.add_subplot(gs[i, 1])
+        visited = np.isin(np.arange(base.N), p.selected)
+        _grid_map(a_route, visited, matplotlib.colors.ListedColormap([SAND, GOLD]), 0, 1)
+        rows, cols = np.divmod(np.asarray(p.route, int), base.cols)
+        a_route.plot(cols, rows, color=color, solid_capstyle="round")
+        for ax in (a_route, a_map):
+            ax.scatter([dc], [dr], s=70, marker="s", color=INK, zorder=5)
+        a_route.set_title(f"{name}\n{len(p.selected)} cells · {p.cost:.0f} of {b} moves",
+                          fontsize=10.5)
+        sel = sorted(p.selected)
+        mean, _ = base.posterior_mean_var(sel, base.sample(sel, rng=np.random.default_rng(1000)))
+        _grid_map(a_map, mean, FIELD_CMAP, lo, hi)
+        a_map.set_title(f"reconstructed bloom\nRMSE {base.rmse(sel, rng=np.random.default_rng(1000)):.2f}",
+                        fontsize=10.5)
+    a_true = fig.add_subplot(gs[1, 2])
+    _grid_map(a_true, base.true_field, FIELD_CMAP, lo, hi)
+    a_true.set_title("true bloom", fontsize=10.5)
+    fig.colorbar(a_true.images[0], ax=a_true, orientation="horizontal", fraction=0.08, pad=0.06)
+    fig.suptitle(f"Routes and reconstructed maps at budget {b}", x=0.125, ha="left",
+                 fontweight="bold", fontsize=11.5)
+    _save(fig, "task4_routes.png")
